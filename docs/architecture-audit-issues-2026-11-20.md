@@ -1,5 +1,7 @@
 # Ballburn — Architecture Audit Issues
 
+> Historical audit snapshot from 2026-11-20. The OCR queue and payment_receipts table findings were superseded by the SePay-only checkout update on 2026-12-01.
+
 > Ngày đánh giá: 2026-11-20 · Repository: `TooDo1508/ball-burn` · Base: `main`  
 > Phạm vi: review tĩnh source code, migration, AGENTS.md và project-audit.md; **chưa chạy tests, load test hoặc kiểm tra EC2 runtime**.  
 > **Phân biệt:** `Confirmed` = có bằng chứng code/schema; `Needs verification` = cần tái hiện hoặc kiểm tra môi trường; `Planned` = cải tiến tính năng, không mặc định là bug.

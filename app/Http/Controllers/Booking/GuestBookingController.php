@@ -91,9 +91,7 @@ class GuestBookingController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => config('sepay.checkout_enabled')
-                ? 'Đơn đã được tạo và đang chờ SePay xác nhận thanh toán.'
-                : 'Lượt giữ sân và thông tin thanh toán đã sẵn sàng. Đơn đặt sân sẽ được tạo khi bạn gửi ảnh chuyển khoản.',
+            'message' => 'Đơn đã được tạo với SePay. Trạng thái sẽ cập nhật sau khi giao dịch được SePay hoặc nhân viên xác minh.',
             'data' => [
                 'payment_reference' => $instructions['payment_reference'],
                 'payment_deadline_at' => $instructions['payment_deadline_at']->toISOString(),
@@ -105,27 +103,24 @@ class GuestBookingController extends Controller
                     $instructions['currency'],
                     $instructions['payment_reference'],
                 ),
-                ...($instructions['order'] ? [
-                    ...(new GuestBookingOrderResource($instructions['order']))->resolve($request),
-                    'status_url' => url('/booking/status/'.$request->validated('status_token')),
-                    'sepay_checkout' => true,
-                ] : ['sepay_checkout' => false]),
+                ...(new GuestBookingOrderResource($instructions['order']))->resolve($request),
+                'status_url' => url('/booking/status/'.$request->validated('status_token')),
             ],
         ]);
     }
 
     public function submitPaymentProof(StoreGuestPaymentProofRequest $request): JsonResponse
     {
-        $result = $this->bookings->createWithPaymentProof($request->validated());
+        $result = $this->bookings->attachPaymentProof($request->validated());
 
         return response()->json([
             'success' => true,
-            'message' => 'Đã gửi một ảnh chuyển khoản cho đơn. Đơn đang chờ nhân viên xác nhận thanh toán.',
+            'message' => 'Đã đính kèm ảnh chuyển khoản để nhân viên kiểm tra. Ảnh không thay thế xác nhận giao dịch từ SePay.',
             'data' => [
                 ...(new GuestBookingOrderResource($result['order']))->resolve($request),
                 'status_url' => url('/booking/status/'.$request->validated('status_token')),
             ],
-        ], 201);
+        ]);
     }
 
     public function status(string $token): JsonResponse

@@ -1,5 +1,7 @@
 # Kế hoạch triển khai Redis cho BALLBURN
 
+> Historical plan. As of 2026-12-01 the OCR payment queue has been removed; current workers consume only the default queue.
+
 **Trạng thái:** Đã triển khai nền tảng Redis cho môi trường Compose local; production/staging chưa cấu hình.
 **Mục tiêu:** Giảm truy vấn lặp vào MySQL, giảm tải ghi session/queue và giữ tốc độ ổn định khi tăng số worker hoặc nhiều máy ứng dụng.
 
@@ -8,7 +10,7 @@
 - Laravel đã có cấu hình Redis trong `config/database.php`, `config/cache.php`, `config/queue.php` và `config/session.php`; PHP image hiện cài `phpredis` 6.2.0.
 - `.env.example` và `.env` local dùng `CACHE_STORE=redis`, `SESSION_DRIVER=redis`, `QUEUE_CONNECTION=redis`.
 - `compose.yaml` có hai Redis service nội bộ: `redis-cache` cho cache với LRU và `redis-queue` cho session/queue với AOF, noeviction và volume riêng.
-- Worker đọc queue `payments,default`. Job OCR biên lai chạy queue `payments`; email liên hệ được dispatch sau commit.
+- Worker đọc queue `default`. Queue `payments` trước đây chỉ dùng cho OCR biên lai và đã được gỡ ngày 2026-12-01; email liên hệ được dispatch sau commit.
 - Middleware giới hạn tần suất đang áp dụng cho holds, hướng dẫn thanh toán, upload biên lai, liên hệ, upload ảnh tin tức và một số thao tác cài đặt. Fortify cũng giới hạn login và xác thực hai lớp.
 - `/booking/data` mỗi lần đọc đều lấy lịch đặt còn hiệu lực, holds chưa hết hạn và lịch đóng sân từ MySQL. Giá được tính theo rule và ngày.
 - Cache Redis đang áp dụng cho nội dung homepage, contact settings công khai, danh mục sân công khai và blog; các cache có TTL và invalidation khi admin cập nhật.

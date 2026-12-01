@@ -12,7 +12,7 @@ This file describes the implemented application. Check routes, migrations and te
 - Admin and authentication use Inertia, `resources/js/pages/` and the layouts/components in `resources/js/`.
 - HTTP routes: `routes/web.php`, `routes/api.php`, `routes/settings.php`; API prefix is empty in `bootstrap/app.php`, so the court endpoints are `/courts`, not `/api/courts`.
 - Controllers validate/authorize and shape responses; services coordinate business rules; repository contracts and Eloquent implementations own database queries. Bindings are in `RepositoryServiceProvider`. Prefer reusable model scopes for shared query predicates.
-- Payment OCR uses local Tesseract with Vietnamese and English language data, a Redis `payments` queue, and `storage/app/private` through the local storage disk. The worker also consumes `default`.
+- SePay is the only payment provider used for new guest booking orders. Booking workers consume the `default` queue; payment proof images remain private on the local storage disk.
 
 ## Implemented public workflows
 
@@ -22,12 +22,12 @@ This file describes the implemented application. Check routes, migrations and te
 - Venue timezone is `VENUE_TIMEZONE=Asia/Ho_Chi_Minh`; retain `APP_TIMEZONE=UTC`. Interpret venue input locally, convert to UTC for persistence, and display locally.
 - Public booking dates are today through today + 30 days inclusive. Reject past slots, invalid 30-minute boundaries and overlapping submitted ranges. A single order can contain multiple courts/ranges, up to 64 half-hours.
 - `/booking/holds` creates/synchronizes temporary `booking_holds`. An opaque 64-character token is hashed in storage. Holds expire after five minutes; synchronizing does not extend the original expiry. DELETE releases the token's holds.
-- Payment instructions verify held slots and server prices without creating an order. The recipient VPBank account is configured in site contact settings; VietQR image generation is in `VietQrImageUrlService`.
-- Uploading one receipt image to `/booking/payment-proof` creates the `booking_orders` record, its booking segments, one manual QR payment on the primary segment and a `payment_receipts` record. Supported images: JPG/JPEG/PNG/WebP, at most 5 MB. Receipt paths are private.
+- Payment instructions verify held slots and server prices, then create the `booking_orders` record, booking segments and one `SEPAY` payment before returning the QR. The recipient VPBank account is configured in site contact settings; VietQR image generation is in `VietQrImageUrlService`.
+- `/booking/payment-proof` optionally attaches one image to an existing SePay payment for staff review. Supported images: JPG/JPEG/PNG/WebP, at most 5 MB. Proof paths are private. The image does not confirm payment; SePay webhook processing owns automated confirmation.
 - Submission is idempotent for the same hold token, status token, payment reference, slots and customer/amount details. A conflicting reuse must fail. Remove a newly uploaded file when the transaction fails or an existing order wins the retry.
 - The order retains the hold's payment deadline. Do not restart the countdown on submission.
-- Secure status pages are `/booking/status/{token}` and `/booking/status/{token}/data`. Persist only the SHA-256 token hash; use `no-store, private` on status responses. `GuestBookingOrderResource` is the shared public payload for submission and status. Keep customer contacts, token hashes, proof paths and internal OCR data out of it.
-- `/booking/lookup` provides a rate-limited public order lookup requiring the exact booking code and booking phone number. Its response is `no-store, private`, masks customer contacts and excludes tokens, proof paths, webhook/OCR internals and provider metadata. The token status URL remains the preferred post-checkout tracking path.
+- Secure status pages are `/booking/status/{token}` and `/booking/status/{token}/data`. Persist only the SHA-256 token hash; use `no-store, private` on status responses. `GuestBookingOrderResource` is the shared public payload for submission and status. Keep customer contacts, token hashes, proof paths and provider metadata out of it.
+- `/booking/lookup` provides a rate-limited public order lookup requiring the exact booking code and booking phone number. Its response is `no-store, private`, masks customer contacts and excludes tokens, proof paths, webhook internals and provider metadata. The token status URL remains the preferred post-checkout tracking path.
 
 ### Current status and concurrency rules
 
@@ -36,7 +36,7 @@ This file describes the implemented application. Check routes, migrations and te
 - Time intervals are half-open: overlap means `starts_at < requested_end AND ends_at > requested_start`. Adjacent bookings must remain allowed.
 - Lock court rows inside the transaction and recheck availability before inserting holds/bookings/closures. Lock multiple courts in ascending ID order. Preserve atomicity and existing idempotency when refactoring.
 - Expired holds and pending orders are ignored by deadline-aware reads. There is currently no expiry command registered in `routes/console.php`; do not describe a scheduled cleanup job as implemented.
-- SePay bank-transaction webhook support is implemented at `/api/webhooks/sepay`, with API-key authentication, durable inbox/idempotency, recovery scheduling and conservative automatic confirmation. It remains inactive unless `SEPAY_CHECKOUT_ENABLED` and `SEPAY_AUTO_CONFIRM_ENABLED` are enabled separately. OCR proof upload remains optional support evidence in SePay checkout and must never mark an order paid.
+- SePay bank-transaction webhook support is implemented at `/api/webhooks/sepay`, with API-key authentication, durable inbox/idempotency, recovery scheduling and conservative automatic confirmation. Automatic confirmation remains separately controlled by `SEPAY_AUTO_CONFIRM_ENABLED`. Proof image uploads are review evidence only and must never mark an order paid.
 - Existing admin status changes do not recheck newly conflicting reservations when marking an old pending order paid. Treat late-payment reconciliation and that overlap check as follow-up work, not an implemented guarantee.
 
 ### Content and contact
@@ -62,16 +62,9 @@ This file describes the implemented application. Check routes, migrations and te
 - `/admin/settings`: profile, password/security/2FA, appearance and venue contact/payment information. Public homepage content is read through `HomePageService`; the admin editor has been removed.
 - Appearance is light/dark/system, stored in local storage and the appearance cookie. Theme setup belongs in `useAppearance.ts` and `resources/css/app.css`; admin UI should use semantic surface/text/border tokens.
 
-## Receipt OCR lifecycle
-
-- `ProcessPaymentReceiptJob` runs on `payments`, with the worker also consuming `default`.
-- `PaymentReceiptProcessingService` claims work, reads the private image, calls Tesseract, parses text and stores mapping results. Repeated claims/results are guarded in the receipt repository; failures queue retries and eventually mark failure.
-- Receipt states include QUEUED, PROCESSING, MATCHED, NEEDS_REVIEW and FAILED. MATCHED describes receipt content only.
-- Mapping checks reference uniqueness, amount, currency, order/deadline eligibility, recipient account when readable, and duplicate bank transaction IDs. Never treat OCR text as proof of settled funds or log unmasked bank accounts unnecessarily.
-
 ## SePay lifecycle
 
-- With `SEPAY_CHECKOUT_ENABLED=true`, payment instructions atomically create the pending order, segments and one `SEPAY` payment before returning the QR. The QR account continues to come from admin venue contact/payment settings, while SePay configuration supplies the bank code; the original hold deadline is retained.
+- Payment instructions atomically create the pending order, segments and one `SEPAY` payment before returning the QR. The QR account continues to come from admin venue contact/payment settings, while SePay configuration supplies the bank code; the original hold deadline is retained.
 - `POST /api/webhooks/sepay` requires `Authorization: Apikey <secret>`. Incoming events are stored in `payment_webhook_events`; duplicate provider event IDs are idempotent and conflicting payload reuse is rejected.
 - Automatic `PAID` confirmation additionally requires `SEPAY_AUTO_CONFIRM_ENABLED=true`, an incoming transfer, one valid payment reference, matching bank code and exact VND amount, an unexpired pending order, and a conflict-free schedule checked while rows are locked. The webhook account number is retained for audit but is not an automatic-confirmation condition. Other received funds are retained for review.
 - `payments:sepay-reprocess` recovers received/failed and stale-processing inbox events; the scheduler invokes it every minute when reprocessing is enabled.

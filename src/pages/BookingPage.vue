@@ -78,23 +78,21 @@ const summaryItems = computed(() => selectedBookingSegments.value.map((segment) 
 const activeStep = computed(() => bookingStatus.value ? 4 : currentStep.value);
 const paymentExpired = computed(() => Boolean(paymentSession.value) && paymentSecondsLeft.value <= 0);
 const paymentCountdownLabel = computed(() => `${String(Math.floor(paymentSecondsLeft.value / 60)).padStart(2, '0')}:${String(paymentSecondsLeft.value % 60).padStart(2, '0')}`);
-const summaryActionLabel = computed(() => currentStep.value === 3 && paymentSession.value?.sepay_checkout
+const summaryActionLabel = computed(() => currentStep.value === 3 && !receiptFile.value
     ? 'Xem trạng thái thanh toán'
-    : ({ 1: 'Tiếp tục: thông tin', 2: 'Tiếp tục: thanh toán', 3: 'Gửi ảnh chuyển khoản' })[currentStep.value] ?? 'Hoàn tất');
+    : ({ 1: 'Tiếp tục: thông tin', 2: 'Tiếp tục: thanh toán', 3: 'Gửi ảnh đối soát' })[currentStep.value] ?? 'Hoàn tất');
 const summaryActionDisabled = computed(() => currentStep.value === 1
     ? selectedBookingSegments.value.length === 0
     : currentStep.value === 2
         ? !form.customer_name.trim() || !form.customer_phone.trim() || (Boolean(form.customer_email.trim()) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.customer_email.trim()))
         : currentStep.value === 3
-            ? (!paymentSession.value?.sepay_checkout && !receiptFile.value) || paymentExpired.value
+            ? paymentExpired.value
             : true);
 const summaryNote = computed(() => currentStep.value === 1
     ? 'Chọn sân, ngày và các khung giờ bạn muốn đặt.'
     : currentStep.value === 2
-        ? 'Nhập thông tin liên hệ để xem mã thanh toán. Đơn chưa được tạo ở bước này.'
-        : paymentSession.value?.sepay_checkout
-            ? 'SePay sẽ tự xác nhận khi nhận đúng mã, đúng số tiền và đơn vẫn còn thời gian giữ sân. Ảnh chuyển khoản chỉ là tùy chọn.'
-            : 'Gửi ảnh chuyển khoản trước khi mã thanh toán hết hạn. Booking chỉ được xác nhận sau khi nhân viên đối soát.');
+        ? 'Nhập thông tin liên hệ để tạo đơn và nhận mã thanh toán SePay.'
+        : 'Đơn được thanh toán qua SePay. Ảnh chuyển khoản là tùy chọn để nhân viên kiểm tra thêm; trạng thái cần được xác minh từ giao dịch.');
 
 function statusLabel(status) {
     if (status === 'PAID') return 'Đã thanh toán';
@@ -412,13 +410,14 @@ async function createPaymentSession() {
         paymentSession.value = result.data;
         currentStep.value = 3;
         startPaymentCountdown(result.data.payment_deadline_at);
-        if (result.data.sepay_checkout) {
+        if (result.data.booking_code) {
             statusPollingTimer = window.setInterval(async () => {
                 const response = await fetch(`/booking/status/${encodeURIComponent(statusToken.value)}/data`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
                 if (!response.ok) return;
                 const statusResult = await response.json();
                 paymentSession.value = { ...paymentSession.value, ...statusResult.data };
-                if (['PAID', 'CANCELLED'].includes(statusResult.data.status)) {
+                if (bookingStatus.value) bookingStatus.value = { ...bookingStatus.value, ...statusResult.data };
+                if (['PAID', 'CANCELLED', 'EXPIRED'].includes(statusResult.data.status)) {
                     bookingStatus.value = statusResult.data;
                     window.clearInterval(statusPollingTimer);
                     statusPollingTimer = null;
@@ -450,17 +449,6 @@ async function submitPaymentProof() {
     submitting.value = true;
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
     const payload = new FormData();
-    payload.append('date', selectedDate.value);
-    payload.append('hold_token', holdToken.value);
-    selectedBookingSegments.value.forEach((segment, index) => {
-        payload.append(`slots[${index}][court_id]`, String(segment.court_id));
-        payload.append(`slots[${index}][starts_at]`, segment.starts_at);
-        payload.append(`slots[${index}][ends_at]`, segment.ends_at);
-    });
-    payload.append('customer_name', form.customer_name);
-    payload.append('customer_email', form.customer_email);
-    payload.append('customer_phone', form.customer_phone);
-    payload.append('customer_note', form.customer_note);
     payload.append('payment_reference', paymentSession.value.payment_reference);
     payload.append('proof_image', receiptFile.value);
     statusToken.value ||= createStatusToken();
@@ -495,7 +483,7 @@ async function submitPaymentProof() {
                 return;
             }
         } catch {
-            // Keep the editable form available when no order was created.
+            // Keep the order status page available if attaching the image failed.
         }
         pageError.value = error instanceof Error ? error.message : 'Không thể gửi ảnh chuyển khoản.';
     } finally {
@@ -506,7 +494,7 @@ async function submitPaymentProof() {
 function continueBookingFlow() {
     if (currentStep.value === 1) goToInformation();
     else if (currentStep.value === 2) createPaymentSession();
-    else if (currentStep.value === 3 && paymentSession.value?.sepay_checkout && !receiptFile.value) bookingStatus.value = paymentSession.value;
+    else if (currentStep.value === 3 && !receiptFile.value) bookingStatus.value = paymentSession.value;
     else if (currentStep.value === 3) submitPaymentProof();
 }
 
@@ -569,7 +557,7 @@ watch(() => route.params.token, (token) => {
                     <h2>{{ bookingStatus.status === 'CANCELLED' ? 'Đơn đặt sân đã bị hủy' : bookingStatus.payment_submitted ? 'Đã nhận ảnh chuyển khoản' : 'Thông tin đơn đặt sân' }}</h2>
                     <p class="booking-order-code">Mã đơn: <strong>{{ bookingStatus.booking_code }}</strong></p>
                     <p class="booking-order-total">Tổng tiền đơn: <strong>{{ formatMoney(bookingStatus.total_amount, bookingStatus.currency) }}</strong></p>
-                    <p>{{ bookingStatus.status === 'CANCELLED' ? 'Lịch đặt sân này đã được hủy. Nếu bạn cần hỗ trợ về khoản thanh toán, vui lòng liên hệ BALLBURN.' : bookingStatus.payment_submitted ? 'Booking đang chờ nhân viên đối soát. Ảnh chuyển khoản chưa đồng nghĩa với xác nhận thanh toán.' : 'Theo dõi trạng thái booking của bạn bên dưới.' }}</p>
+                    <p>{{ bookingStatus.status === 'CANCELLED' ? 'Lịch đặt sân này đã được hủy. Nếu bạn cần hỗ trợ về khoản thanh toán, vui lòng liên hệ BALLBURN.' : bookingStatus.payment_submitted ? 'Ảnh đã được gửi để nhân viên kiểm tra nghiệp vụ; ảnh không thay thế xác nhận thanh toán.' : 'Theo dõi trạng thái booking của bạn bên dưới.' }}</p>
                     <div class="booking-result-list">
                         <article v-for="(booking, index) in bookingStatus.bookings" :key="`${booking.court}-${booking.date}-${booking.starts_at}-${index}`" class="booking-result-item">
                             <dl class="booking-result-details">
@@ -696,7 +684,7 @@ watch(() => route.params.token, (token) => {
                     </section>
 
                     <section v-else-if="currentStep === 3 && paymentSession" class="booking-panel booking-payment-panel" aria-labelledby="payment-title">
-                        <header class="booking-section-heading"><div><p class="booking-section-index">03 / THANH TOÁN</p><h2 id="payment-title">Quét mã và gửi ảnh chuyển khoản</h2></div><span>Giữ chỗ trong 5 phút</span></header>
+                        <header class="booking-section-heading"><div><p class="booking-section-index">03 / THANH TOÁN</p><h2 id="payment-title">Thanh toán qua mã QR SePay</h2></div><span>Giữ chỗ trong 5 phút</span></header>
                         <button type="button" class="booking-back-button" @click="returnToContactInformation">←︎ Quay lại thông tin</button>
                         <div class="booking-payment-layout">
                             <div class="booking-qr-card">
@@ -704,12 +692,12 @@ watch(() => route.params.token, (token) => {
                                 <div v-else class="booking-qr-loading">Chưa thể tạo mã QR thanh toán. Vui lòng thử lại hoặc liên hệ BALLBURN.</div>
                                 <span>Nội dung chuyển khoản</span><strong>{{ transferDescription }}</strong>
                                 <p>Tổng tiền: <b>{{ formatMoney(paymentSession.total_amount, paymentSession.currency) }}</b></p>
-                                <p>Quét mã bằng ứng dụng ngân hàng. Nội dung chuyển khoản ngẫu nhiên ở trên được dùng để mapping với booking.</p>
+                                <p>Quét mã bằng ứng dụng ngân hàng. SePay dùng nội dung chuyển khoản ở trên để gắn giao dịch vào booking.</p>
                             </div>
                             <div class="booking-proof-form">
                                 <p class="booking-payment-countdown" :class="{ 'is-expired': paymentExpired }">{{ paymentExpired ? 'Mã thanh toán đã hết hạn' : `Thời gian còn lại ${paymentCountdownLabel}` }}</p>
-                                <p class="booking-payment-note">{{ paymentSession.sepay_checkout ? 'Đơn đã được tạo. SePay sẽ xác nhận tự động từ giao dịch ngân hàng; ảnh chuyển khoản bên dưới chỉ dùng để hỗ trợ đối soát khi cần.' : 'Chưa có đơn đặt sân nào được tạo. Sau khi tải ảnh chuyển khoản lên và gửi, hệ thống sẽ tạo đơn ở trạng thái chờ thanh toán và báo cho admin.' }}</p>
-                                <label class="booking-field booking-upload-field">Ảnh chuyển khoản {{ paymentSession.sepay_checkout ? '(tùy chọn)' : '*' }}
+                                <p class="booking-payment-note">Đơn đã được tạo với SePay. Ảnh bên dưới là tùy chọn để nhân viên kiểm tra; trạng thái cần được xác minh từ giao dịch.</p>
+                                <label class="booking-field booking-upload-field">Ảnh chuyển khoản (tùy chọn)
                                     <input type="file" accept="image/jpeg,image/png,image/webp" :disabled="paymentExpired" @change="chooseReceipt" />
                                     <small v-if="fieldErrors.proof_image">{{ fieldErrors.proof_image[0] }}</small>
                                 </label>
@@ -736,7 +724,7 @@ watch(() => route.params.token, (token) => {
                 :button-disabled="summaryActionDisabled"
                 :note="summaryNote"
                 :complete="Boolean(bookingStatus)"
-                :complete-label="bookingStatus?.payment_submitted ? 'Đã gửi ảnh chuyển khoản' : 'Đã xác nhận'"
+                :complete-label="bookingStatus?.payment_submitted ? 'Đã gửi ảnh chuyển khoản' : 'Đã tạo đơn'"
                 @submit="continueBookingFlow"
             />
         </div>
