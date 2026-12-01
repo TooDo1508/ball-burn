@@ -113,6 +113,14 @@ The cloud install/start helpers live outside the checkout under `/workspace/.clo
 - Implemented `/booking/lookup` with exact booking-code plus normalized-phone verification, masked public data, rate limiting and no-store responses. Added responsive lookup UI, public navigation links and updated booking CTA. Unit/auth tests (4 total), PHP lint/Pint, Vue type-check and production Vite build passed; MySQL functional and browser visual QA remain pending because Docker/browser validation was unavailable in this run.
 - Standardized JSON/API exception responses on the generic busy message while preserving HTTP status codes, including validation and authorization failures; converted direct webhook-auth and lookup-miss responses to the same message.
 
+## 2026-12-01 SePay-only booking checkout
+
+- Removed the manual QR fallback: payment instructions now create the order and its SEPAY payment before returning checkout details. The SEPAY_CHECKOUT_ENABLED toggle was removed.
+- Kept /booking/payment-proof as an optional, private image attachment to an existing SePay payment so staff can review business evidence. It no longer creates orders or queues image processing.
+- Removed Tesseract services, OCR parser/mapping/job/repositories, OCR provider bindings, the payments worker queue, and OCR-specific CI/Docker dependencies. Added a migration to drop payment_receipts; existing proof images in payments.proof_image_path remain untouched.
+- SEPAY_AUTO_CONFIRM_ENABLED remains separate and defaults off. New bookings use SePay regardless; webhook-driven automatic confirmation still depends on that flag.
+- Validation: code inspection and git diff --check; tests and builds were not run in this change.
+
 ## 2026-12-01 CI payment-test alignment
 
 - The three `ModelNotFoundException` failures came from legacy tests posting to `/admin/bank-transfers`; that admin route no longer exists, so the request did not create a transaction. Current transfer records are created by the SePay webhook flow.

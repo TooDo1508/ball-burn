@@ -72,9 +72,17 @@ class EloquentBookingRepository implements BookingRepository
         return $this->assertGuestHoldsMatch($items, $holds);
     }
 
-    public function createPendingBatchForGuest(array $items, array $orderAttributes, string $paymentReference, string $holdTokenHash, ?string $proofImagePath = null, string $provider = 'MANUAL_QR', array $providerMetadata = []): BookingOrder
+    public function findGuestOrderByHoldTokenHash(string $holdTokenHash): ?BookingOrder
     {
-        return DB::transaction(function () use ($items, $orderAttributes, $paymentReference, $holdTokenHash, $proofImagePath, $provider, $providerMetadata): BookingOrder {
+        return BookingOrder::query()
+            ->with(['bookings.court', 'bookings.payments'])
+            ->where('hold_token_hash', $holdTokenHash)
+            ->first();
+    }
+
+    public function createPendingBatchForGuest(array $items, array $orderAttributes, string $paymentReference, string $holdTokenHash, array $providerMetadata = []): BookingOrder
+    {
+        return DB::transaction(function () use ($items, $orderAttributes, $paymentReference, $holdTokenHash, $providerMetadata): BookingOrder {
             $courtIds = collect($items)->pluck('court.id')->unique()->sort()->values();
             $lockedCourts = [];
             foreach ($courtIds as $courtId) {
@@ -87,9 +95,9 @@ class EloquentBookingRepository implements BookingRepository
 
             $existingOrder = BookingOrder::query()->where('hold_token_hash', $holdTokenHash)->lockForUpdate()->first();
             if ($existingOrder) {
-                $existingOrder->load(['bookings.court', 'bookings.payments.receipt']);
+                $existingOrder->load(['bookings.court', 'bookings.payments']);
                 $hasSamePayment = $existingOrder->bookings->flatMap(fn (Booking $booking) => $booking->payments)
-                    ->contains(fn (Payment $payment): bool => $payment->qr_payload === $paymentReference && $payment->provider === $provider);
+                    ->contains(fn (Payment $payment): bool => $payment->qr_payload === $paymentReference && $payment->provider === 'SEPAY');
                 $hasSameStatusToken = hash_equals((string) $existingOrder->status_token_hash, (string) $orderAttributes['status_token_hash']);
 
                 $submittedSlotKeys = [];
@@ -195,18 +203,14 @@ class EloquentBookingRepository implements BookingRepository
             BookingHold::query()->where('token_hash', $holdTokenHash)->delete();
             $payment = Payment::query()->create([
                 'booking_id' => $primaryBooking->id,
-                'provider' => $provider,
+                'provider' => 'SEPAY',
                 'amount' => $order->total_amount,
                 'currency' => $order->currency,
                 'payment_method' => 'BANK_TRANSFER',
                 'qr_payload' => $paymentReference,
-                'proof_image_path' => $proofImagePath,
+                'proof_image_path' => null,
                 'provider_metadata' => [...$providerMetadata, 'payment_reference' => $paymentReference, 'booking_order_code' => $order->booking_code],
             ]);
-            if ($proofImagePath !== null) {
-                $payment->receipt()->create(['status' => 'QUEUED']);
-            }
-
             $admins = DB::table('users')->where('is_active', true)
                 ->whereIn(DB::raw('UPPER(role)'), ['ADMIN', 'STAFF'])
                 ->get(['id', 'email']);
@@ -230,7 +234,7 @@ class EloquentBookingRepository implements BookingRepository
                 ]);
             }
 
-            return $order->load(['bookings.court', 'bookings.payments.receipt']);
+            return $order->load(['bookings.court', 'bookings.payments']);
         });
     }
 
@@ -239,13 +243,12 @@ class EloquentBookingRepository implements BookingRepository
         return DB::transaction(function () use ($order, $paymentReference, $proofImagePath): BookingOrder {
             $locked = BookingOrder::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
             $payment = Payment::query()->whereIn('booking_id', Booking::query()->select('id')->where('booking_order_id', $locked->id))
-                ->where('qr_payload', $paymentReference)->lockForUpdate()->firstOrFail();
+                ->where('provider', 'SEPAY')->where('qr_payload', $paymentReference)->lockForUpdate()->firstOrFail();
             if ($payment->proof_image_path === null) {
                 $payment->update(['proof_image_path' => $proofImagePath]);
-                $payment->receipt()->firstOrCreate([], ['status' => 'QUEUED']);
             }
 
-            return $locked->load(['bookings.court', 'bookings.payments.receipt']);
+            return $locked->load(['bookings.court', 'bookings.payments']);
         });
     }
 

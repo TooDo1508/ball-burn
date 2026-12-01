@@ -69,13 +69,13 @@ To debug a queued job, start the one-shot worker with the trigger after stopping
 
 ```bash
 docker compose stop queue-worker
-docker compose run --rm -e XDEBUG_TRIGGER=1 queue-worker php artisan queue:work database --queue=payments,default --once
+docker compose run --rm -e XDEBUG_TRIGGER=1 queue-worker php artisan queue:work redis --queue=default --once
 docker compose start queue-worker
 ```
 
-### Payment receipt OCR queue
+### SePay booking payments
 
-The booking payment-proof endpoint now creates a `payment_receipts` row with the booking/payment, then queues OCR after the transaction commits. The worker runs Tesseract with Vietnamese and English data and saves the OCR and mapping result; a match never marks the payment as paid. After pulling this change, rebuild and migrate, then restart the worker:
+Guest booking checkout creates a pending order and `SEPAY` payment before showing the QR. Customers can optionally attach a receipt image; staff can view it from admin booking details. Images are private and do not confirm payment. SePay webhook processing remains the source of automated payment confirmation.
 
 ```bash
 docker compose up -d --build app queue-worker

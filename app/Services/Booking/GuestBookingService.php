@@ -2,7 +2,6 @@
 
 namespace App\Services\Booking;
 
-use App\Jobs\ProcessPaymentReceiptJob;
 use App\Models\Booking;
 use App\Models\BookingOrder;
 use App\Models\Court;
@@ -156,18 +155,27 @@ class GuestBookingService
     {
         $context = $this->guestOrderContext($validated);
         $holdTokenHash = hash('sha256', $validated['hold_token']);
-        $hold = $this->bookings->guestPaymentInstructions($context['items'], $holdTokenHash);
+        $existingOrder = $this->bookings->findGuestOrderByHoldTokenHash($holdTokenHash);
+        $hold = $existingOrder
+            ? [
+                'payment_reference' => $existingOrder->payment_reference,
+                'expires_at' => $existingOrder->payment_deadline_at,
+            ]
+            : $this->bookings->guestPaymentInstructions($context['items'], $holdTokenHash);
 
-        $order = null;
-        if (config('sepay.checkout_enabled')) {
-            if (empty($validated['status_token'])) {
-                throw ValidationException::withMessages(['status_token' => 'Thiếu mã bảo mật để theo dõi đơn.']);
-            }
-            $order = $this->bookings->createPendingBatchForGuest($context['items'], $this->guestOrderAttributes($validated, $context), $hold['payment_reference'], $holdTokenHash, null, 'SEPAY', [
+        if (empty($validated['status_token'])) {
+            throw ValidationException::withMessages(['status_token' => 'Thiếu mã bảo mật để theo dõi đơn.']);
+        }
+        $order = $this->bookings->createPendingBatchForGuest(
+            $context['items'],
+            $this->guestOrderAttributes($validated, $context),
+            $hold['payment_reference'],
+            $holdTokenHash,
+            [
                 'environment' => config('sepay.environment'),
                 'bank_code' => config('sepay.bank_code'),
-            ]);
-        }
+            ],
+        );
 
         return [
             'payment_reference' => $hold['payment_reference'],
@@ -178,7 +186,7 @@ class GuestBookingService
         ];
     }
 
-    public function createWithPaymentProof(array $validated): array
+    public function attachPaymentProof(array $validated): array
     {
         $path = $validated['proof_image']->store('booking-payment-proofs', 'local');
 
@@ -187,18 +195,12 @@ class GuestBookingService
         }
 
         try {
-            $context = $this->guestOrderContext($validated);
-            $holdTokenHash = hash('sha256', $validated['hold_token']);
             $statusToken = $validated['status_token'];
-            if (config('sepay.checkout_enabled')) {
-                $order = $this->bookings->findGuestStatusByTokenHash(hash('sha256', $statusToken));
-                if (! $order || ! hash_equals((string) $order->hold_token_hash, $holdTokenHash)) {
-                    throw ValidationException::withMessages(['hold_token' => 'Không tìm thấy đơn SePay tương ứng.']);
-                }
-                $order = $this->bookings->attachGuestPaymentProof($order, $validated['payment_reference'], $path);
-            } else {
-                $order = $this->bookings->createPendingBatchForGuest($context['items'], $this->guestOrderAttributes($validated, $context), $validated['payment_reference'], $holdTokenHash, $path);
+            $order = $this->bookings->findGuestStatusByTokenHash(hash('sha256', $statusToken));
+            if (! $order) {
+                throw ValidationException::withMessages(['status_token' => 'Không tìm thấy đơn đặt sân tương ứng.']);
             }
+            $order = $this->bookings->attachGuestPaymentProof($order, $validated['payment_reference'], $path);
         } catch (Throwable $exception) {
             Storage::disk('local')->delete($path);
             throw $exception;
@@ -208,13 +210,6 @@ class GuestBookingService
             ->contains(fn ($payment): bool => $payment->proof_image_path === $path);
         if (! $proofWasStored) {
             Storage::disk('local')->delete($path);
-        }
-
-        $payment = $order->bookings->flatMap(fn (Booking $segment) => $segment->payments)
-            ->first(fn ($payment): bool => $payment->qr_payload === $validated['payment_reference']);
-        $receipt = $payment?->receipt;
-        if ($receipt && in_array($receipt->status, ['QUEUED', 'FAILED'], true)) {
-            ProcessPaymentReceiptJob::dispatch($receipt->id)->onQueue('payments')->afterCommit();
         }
 
         return ['order' => $order, 'status_token' => $statusToken];
@@ -237,7 +232,7 @@ class GuestBookingService
 
     /**
      * Build the server-priced booking segments shared by payment preview and
-     * final order creation. No order is written until a proof image is sent.
+     * final order creation.
      *
      * @return array{items: array<int, array<string, mixed>>, total_amount: string, currency: string, date: CarbonImmutable}
      */

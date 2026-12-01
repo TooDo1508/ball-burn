@@ -1,5 +1,7 @@
 # Implementation Plan: OCR biên lai chuyển khoản và mapping Booking
 
+> Archived 2026-12-01: the OCR workflow described here has been removed. New booking payments use SePay; receipt images remain optional staff review evidence. See AGENTS.md for the implemented contract.
+
 ## 1. Mục tiêu
 
 Triển khai chức năng cho khách đặt sân upload ảnh biên lai chuyển khoản, tự động trích xuất thông tin bằng OCR và đối chiếu với Payment/BookingOrder hiện có.

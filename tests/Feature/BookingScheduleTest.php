@@ -5,9 +5,7 @@ namespace Tests\Feature;
 use App\Models\Booking;
 use App\Models\BookingOrder;
 use App\Models\Court;
-use App\Models\Payment;
 use App\Repositories\Contracts\CourtRepository;
-use App\Services\Payments\PaymentReceiptMappingService;
 use Carbon\CarbonImmutable;
 use Database\Seeders\CourtCatalogSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -70,28 +68,6 @@ class BookingScheduleTest extends TestCase
             ->assertJsonMissingPath('data.customer_email')
             ->assertJsonMissingPath('data.status_token_hash')
             ->assertHeader('Cache-Control', 'no-store, private');
-    }
-
-    public function test_receipt_mapping_uses_real_payment_fields_after_legacy_status_was_removed(): void
-    {
-        $this->seed(CourtCatalogSeeder::class);
-        $booking = $this->booking(Court::query()->firstOrFail(), 'PENDING_PAYMENT', now()->addMinutes(5));
-        $payment = Payment::query()->create([
-            'booking_id' => $booking->id,
-            'provider' => 'MANUAL_QR',
-            'amount' => '75000.00',
-            'currency' => 'VND',
-            'qr_payload' => 'BBPAYREGRESSION',
-        ]);
-        $fields = ['payment_reference' => 'BBPAYREGRESSION', 'amount' => '75000', 'currency' => 'VND'];
-        $result = app(PaymentReceiptMappingService::class)->map($fields);
-        $this->assertSame('MATCHED', $result['status'], json_encode($result));
-        $this->assertFalse($result['payment_can_be_marked_paid']);
-        $this->assertSame('PENDING_PAYMENT', $booking->order->fresh()->status);
-
-        $payment->update(['paid_at' => now()]);
-        $result = app(PaymentReceiptMappingService::class)->map($fields);
-        $this->assertContains('payment_not_pending', $result['reasons']);
     }
 
     private function booking(Court $court, string $status, mixed $deadline): Booking

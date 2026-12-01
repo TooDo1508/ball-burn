@@ -81,11 +81,6 @@ jobs:
           node-version: '22'
           cache: npm
 
-      - name: Install Tesseract OCR languages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-vie
-
       - name: Install PHP dependencies
         run: composer install --no-interaction --prefer-dist --no-progress --optimize-autoloader
 

@@ -1,5 +1,7 @@
 # Kế hoạch tích hợp SePay xác nhận thanh toán đặt sân BALLBURN
 
+> Historical design proposal. New guest bookings now always use SePay, and receipt images are optional staff review evidence. OCR processing has been removed; see AGENTS.md for the runtime contract.
+
 - Ngày lập: 20/11/2026.
 - Repository: [TooDo1508/ball-burn](https://github.com/TooDo1508/ball-burn).
 - Mốc khảo sát: `main@82b5128774f2062c7651a022612b76ab730517f3`.
