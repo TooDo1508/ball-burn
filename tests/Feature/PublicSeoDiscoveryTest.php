@@ -25,6 +25,11 @@ class PublicSeoDiscoveryTest extends TestCase
         $response->assertDontSee('/booking/status/', false);
     }
 
+    public function test_sitemap_short_path_redirects_to_xml_endpoint(): void
+    {
+        $this->get('/sitemap')->assertRedirect('/sitemap.xml');
+    }
+
     public function test_llms_file_describes_the_venue_and_links_public_content(): void
     {
         $this->seed(NewsArticlesSeeder::class);

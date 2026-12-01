@@ -23,7 +23,22 @@ class SeoDiscoveryController extends Controller
             ]);
         }
 
-        return response()->view('seo.sitemap', ['urls' => $urls], 200, [
+        $xml = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'];
+
+        foreach ($urls as $url) {
+            $xml[] = '  <url>';
+            $xml[] = '    <loc>'.e($url['loc']).'</loc>';
+
+            if ($url['lastmod']) {
+                $xml[] = '    <lastmod>'.e($url['lastmod']).'</lastmod>';
+            }
+
+            $xml[] = '  </url>';
+        }
+
+        $xml[] = '</urlset>';
+
+        return response(implode("\n", $xml), 200, [
             'Content-Type' => 'application/xml; charset=UTF-8',
             'Cache-Control' => 'public, max-age=300, s-maxage=300',
         ]);

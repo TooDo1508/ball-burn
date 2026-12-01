@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', HomeController::class)->name('home');
 Route::get('/sitemap.xml', [SeoDiscoveryController::class, 'sitemap'])->name('seo.sitemap');
+Route::redirect('/sitemap', '/sitemap.xml', 301)->name('seo.sitemap.redirect');
 Route::get('/llms.txt', [SeoDiscoveryController::class, 'llms'])->name('seo.llms');
 
 Route::get('/about', function () {
