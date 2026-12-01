@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Booking;
+use App\Models\BookingOrder;
 use App\Models\Court;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -65,7 +66,7 @@ class AdminCourtManagementTest extends TestCase
         $this->assertTrue($admin->canAccessAdmin());
         $this->assertTrue(Gate::forUser($admin)->allows('viewAny', Court::class));
         $court = $this->createCourt();
-        $this->createBooking($court, 'CONFIRMED', '09:00', '09:30');
+        $this->createBooking($court, 'PAID', '09:00', '09:30');
         $this->createBooking($court, 'PENDING_PAYMENT', '10:00', '10:30', '2026-11-03 08:59:59');
 
         $this->actingAs($admin)->get('/admin/courts?date=2026-11-03')
@@ -83,7 +84,7 @@ class AdminCourtManagementTest extends TestCase
         $this->assertTrue($admin->canAccessAdmin());
         $this->assertTrue(Gate::forUser($admin)->allows('viewAny', Court::class));
         $court = $this->createCourt();
-        $this->createBooking($court, 'CONFIRMED', '09:00', '09:30');
+        $this->createBooking($court, 'PAID', '09:00', '09:30');
 
         $this->actingAs($admin)->post('/admin/court-closures', [
             'court_id' => $court->id,
@@ -168,12 +169,12 @@ class AdminCourtManagementTest extends TestCase
             ->assertSessionHasNoErrors();
 
         $booking = Booking::query()->firstOrFail();
-        $this->assertSame('CONFIRMED', $booking->status);
+        $this->assertSame('PAID', $booking->order->status);
         $this->assertSame('140000.00', $booking->total_amount);
         $this->assertSame('2026-11-04 03:00:00', $booking->starts_at->utc()->format('Y-m-d H:i:s'));
         $this->assertDatabaseHas('booking_status_history', [
             'booking_id' => $booking->id,
-            'new_status' => 'CONFIRMED',
+            'new_status' => 'PAID',
             'changed_by' => $admin->id,
             'change_source' => 'ADMIN',
         ]);
@@ -201,16 +202,29 @@ class AdminCourtManagementTest extends TestCase
     private function createBooking(Court $court, string $status, string $startsAt, string $endsAt, ?string $deadline = null): Booking
     {
         $timezone = (string) config('venue.timezone');
+        $bookingCode = 'BB-'.strtoupper(bin2hex(random_bytes(6)));
+        $order = BookingOrder::query()->create([
+            'booking_code' => $bookingCode,
+            'status' => $status,
+            'status_token_hash' => hash('sha256', random_bytes(32)),
+            'customer_name' => 'Khách BALLBURN',
+            'customer_email' => 'guest@example.test',
+            'payment_deadline_at' => $deadline,
+            'paid_at' => $status === 'PAID' ? now() : null,
+            'base_amount' => 75000,
+            'discount_amount' => 0,
+            'total_amount' => 75000,
+            'currency' => 'VND',
+        ]);
 
         return Booking::query()->create([
-            'booking_code' => uniqid('BB-', true),
+            'booking_order_id' => $order->id,
+            'booking_code' => $bookingCode,
             'court_id' => $court->id,
-            'customer_name' => 'Khách BALLBURN',
+            'customer_name' => $order->customer_name,
             'customer_email' => 'guest@example.test',
             'starts_at' => CarbonImmutable::parse("2026-11-03 {$startsAt}:00", $timezone)->utc(),
             'ends_at' => CarbonImmutable::parse("2026-11-03 {$endsAt}:00", $timezone)->utc(),
-            'status' => $status,
-            'payment_deadline_at' => $deadline,
             'base_amount' => 75000,
             'discount_amount' => 0,
             'total_amount' => 75000,
