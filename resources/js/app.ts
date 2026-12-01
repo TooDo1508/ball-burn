@@ -14,7 +14,13 @@ void createInertiaApp({
         if (!loadPage) throw new Error(`Không tìm thấy Inertia page: ${name}`);
         return (await loadPage()).default;
     },
-    title: (title) => (title ? `${title} - ${appName}` : appName),
+    title: (title) => {
+        if (!title) return appName;
+
+        return title.toLowerCase().includes(appName.toLowerCase())
+            ? title
+            : `${title} - ${appName}`;
+    },
     layout: (name) => {
         switch (true) {
             case name === 'Welcome' || name === 'Home':

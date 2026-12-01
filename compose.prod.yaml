@@ -18,6 +18,10 @@ x-php-common: &php-common
 services:
   app:
     <<: *php-common
+    environment:
+      APP_ENV: production
+      APP_URL: https://ballburn.site
+      SEO_CANONICAL_URL: https://ballburn.site
     depends_on:
       mysql:
         condition: service_healthy
@@ -29,6 +33,10 @@ services:
   queue-worker:
     <<: *php-common
     command: php artisan queue:work redis --queue=default --sleep=3 --tries=3 --timeout=60 --memory=128
+    environment:
+      APP_ENV: production
+      APP_URL: https://ballburn.site
+      SEO_CANONICAL_URL: https://ballburn.site
     stop_grace_period: 90s
     depends_on:
       mysql:

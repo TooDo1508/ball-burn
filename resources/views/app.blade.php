@@ -35,7 +35,9 @@
         @vite(['resources/css/app.css', 'resources/js/app.ts', "resources/js/pages/{$page['component']}.vue"])
         <x-inertia::head>
             @if (($page['component'] ?? null) === 'Home' && isset($page['props']['seo']))
-                <title>{{ $page['props']['seo']['title'] }} - {{ config('app.name') }}</title>
+                @php($homeTitle = $page['props']['seo']['title'])
+                @php($appName = config('app.name', 'Laravel'))
+                <title>{{ str_contains(strtolower($homeTitle), strtolower($appName)) ? $homeTitle : "{$homeTitle} - {$appName}" }}</title>
                 <meta head-key="description" name="description" content="{{ $page['props']['seo']['description'] }}">
                 <meta head-key="og:type" property="og:type" content="website">
                 <meta head-key="og:title" property="og:title" content="{{ $page['props']['seo']['title'] }}">
