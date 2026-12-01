@@ -37,7 +37,7 @@ class PublicSeoDiscoveryTest extends TestCase
         $this->get('/llms.txt')
             ->assertOk()
             ->assertHeader('content-type', 'text/plain; charset=UTF-8')
-            ->assertSee('# BALLBURN PickleClub & Bistro')
+            ->assertSee('# BALLBURN PickleClub & Bistro', false)
             ->assertSee('614 Lạc Long Quân')
             ->assertSee(SeoUrl::to('/booking'))
             ->assertSee('/blog/luat-pickleball-co-ban-cho-nguoi-moi');

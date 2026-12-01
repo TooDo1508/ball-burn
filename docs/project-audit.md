@@ -113,3 +113,15 @@ The cloud install/start helpers live outside the checkout under `/workspace/.clo
 - Implemented `/booking/lookup` with exact booking-code plus normalized-phone verification, masked public data, rate limiting and no-store responses. Added responsive lookup UI, public navigation links and updated booking CTA. Unit/auth tests (4 total), PHP lint/Pint, Vue type-check and production Vite build passed; MySQL functional and browser visual QA remain pending because Docker/browser validation was unavailable in this run.
 - Standardized JSON/API exception responses on the generic busy message while preserving HTTP status codes, including validation and authorization failures; converted direct webhook-auth and lookup-miss responses to the same message.
 
+## 2026-12-01 CI payment-test alignment
+
+- The three `ModelNotFoundException` failures came from legacy tests posting to `/admin/bank-transfers`; that admin route no longer exists, so the request did not create a transaction. Current transfer records are created by the SePay webhook flow.
+- Replaced the obsolete manual-reconciliation scenarios with feature coverage for SePay's current behavior: a matching live transfer confirms an eligible order; late transfers and amount mismatches remain in `NEEDS_REVIEW`. Updated the admin booking list/detail fixture to the order-centric status model.
+- PHP syntax checks passed and route discovery confirmed the removed admin endpoint plus the active `/api/webhooks/sepay` endpoint. MySQL PHPUnit tests were not run locally because Docker Engine is unavailable and port 3306 has no local server; CI must run these cases against its disposable MySQL service.
+
+## 2026-12-01 review of 11 CI failures
+
+- Updated authentication expectations/fixtures for the `STAFF` database default and the Inertia `Home` route; updated booking and court fixtures to store status on linked `BookingOrder` records. Removed the obsolete authorization assertion for the deleted admin bank-transfer route.
+- Moved frontend type-check/build before PHPUnit so Inertia responses that use Vite have `public/build/manifest.json`; corrected the `/llms.txt` assertion to compare plain text without HTML escaping.
+- PHP syntax and Pint checks passed for changed tests. The MySQL PHPUnit suite has not been rerun locally because Docker Engine is unavailable and port 3306 is closed; CI must confirm the new results.
+

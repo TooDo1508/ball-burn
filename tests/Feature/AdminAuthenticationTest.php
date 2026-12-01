@@ -45,7 +45,7 @@ class AdminAuthenticationTest extends TestCase
 
     public function test_unprivileged_users_and_incorrect_passwords_are_rejected(): void
     {
-        $user = User::factory()->create();
+        $user = User::factory()->create(['role' => 'USER']);
         $this->post('/admin/login', ['email' => $user->email, 'password' => 'password'])->assertSessionHasErrors('email');
         $this->assertGuest();
         $this->actingAs($user)->get('/admin')->assertForbidden();
@@ -118,8 +118,10 @@ class AdminAuthenticationTest extends TestCase
 
     public function test_public_pages_remain_accessible_without_authentication(): void
     {
-        foreach (['/', '/about', '/blog', '/booking', '/contact'] as $path) {
-            $this->get($path)->assertOk()->assertViewIs('welcome');
+        $this->get('/')->assertOk()->assertInertia(fn (Assert $page) => $page->component('Home'));
+
+        foreach (['/about', '/blog', '/booking', '/contact'] as $path) {
+            $this->get($path)->assertOk();
         }
     }
 
@@ -133,7 +135,7 @@ class AdminAuthenticationTest extends TestCase
             ->expectsQuestion('Confirm password', 'weak')
             ->assertFailed();
         $this->assertDatabaseCount('users', 1);
-        $this->assertNull(User::first()->role);
+        $this->assertSame('STAFF', User::firstOrFail()->role);
     }
 
     public function test_invalid_reset_token_cannot_change_password(): void

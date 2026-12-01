@@ -95,6 +95,14 @@ jobs:
       - name: Generate Wayfinder modules
         run: php artisan wayfinder:generate --with-form
 
+      - name: Check frontend types
+        run: npm run types:check
+
+      - name: Build frontend assets
+        env:
+          WAYFINDER_SKIP_GENERATION: 'true'
+        run: npm run build
+
       - name: Check MySQL migrations
         run: php artisan migrate --force
 
@@ -108,11 +116,3 @@ jobs:
 
       - name: Run PHPUnit suite on MySQL
         run: vendor/bin/phpunit --configuration phpunit.ci.xml --no-coverage
-
-      - name: Check frontend types
-        run: npm run types:check
-
-      - name: Build frontend assets
-        env:
-          WAYFINDER_SKIP_GENERATION: 'true'
-        run: npm run build
